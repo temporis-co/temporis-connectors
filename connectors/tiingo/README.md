@@ -1,6 +1,6 @@
-# Tiingo Example
+# Tiingo
 
-Example crawler that streams Tiingo IEX market data into Temporis via the data stream ingest API.
+Example connector that streams Tiingo IEX market data into Temporis via the data stream ingest API.
 
 ## Setup
 

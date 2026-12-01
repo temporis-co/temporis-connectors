@@ -1,10 +1,12 @@
 {
   "temporis": {
-    "data_stream": "tiingo",
-    "access_token": "$TS_TOKEN"
+    "access_token": "$TS_TOKEN",
+    "data_stream": "tiingo"
   },
-  "tiingo_token": "$TIINGO_TOKEN",
-  "tickers": [
-    "AMZN", "GOOG"
-  ]
+  "tiingo": {
+    "token": "$TIINGO_TOKEN",
+    "tickers": [
+      "AMZN", "GOOG"
+    ]
+  }
 }

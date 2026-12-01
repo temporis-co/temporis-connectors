@@ -33,8 +33,8 @@ def load_config():
     load_dotenv()
     with open("config.json") as f:
         config = json.load(f)
-    config["tiingo_token"] = os.environ["TIINGO_TOKEN"]
     config["temporis"]["access_token"] = os.environ["TS_TOKEN"]
+    config["tiingo"]["token"] = os.environ["TIINGO_TOKEN"]
     return config
 
 
@@ -83,7 +83,7 @@ def ingest_rows(config, rows):
 
 async def run():
     config = load_config()
-    tickers = [ticker.strip().upper() for ticker in config["tickers"] if ticker.strip()]
+    tickers = [ticker.strip().upper() for ticker in config["tiingo"]["tickers"] if ticker.strip()]
 
     rows = []
     last_flush = time.monotonic()
@@ -99,7 +99,7 @@ async def run():
             ) as ws:
                 await ws.send(json.dumps({
                     "eventName": "subscribe",
-                    "authorization": config["tiingo_token"],
+                    "authorization": config["tiingo"]["token"],
                     "eventData": {"tickers": tickers, "thresholdLevel": THRESHOLD_LEVEL},
                 }))
                 logger.info("subscribed to %s tickers", len(tickers))

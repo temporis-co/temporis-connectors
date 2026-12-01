@@ -1,3 +1,3 @@
-certifi
-python-dotenv
-websockets
+certifi==2026.11.20
+python-dotenv==1.2.4
+websockets==17.4

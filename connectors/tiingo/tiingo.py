@@ -51,9 +51,6 @@ def parse_event(data):
 
 
 def ingest_rows(config, rows):
-    if not rows:
-        return
-
     payload = {
         "data_stream": config["temporis"]["data_stream"],
         "records": [
@@ -80,10 +77,8 @@ def ingest_rows(config, rows):
     except error.HTTPError as exc:
         response_body = exc.read().decode("utf-8", errors="replace")
         raise RuntimeError(f"ingest failed with {exc.code}: {response_body}") from exc
-    except error.URLError as exc:
-        raise RuntimeError(f"ingest request failed: {exc.reason}") from exc
-
-    rows.clear()
+    except OSError as exc:
+        raise RuntimeError(f"ingest request failed: {exc}") from exc
 
 
 async def run():
@@ -108,36 +103,28 @@ async def run():
                     "eventData": {"tickers": tickers, "thresholdLevel": THRESHOLD_LEVEL},
                 }))
                 logger.info("subscribed to %s tickers", len(tickers))
-                try:
-                    while True:
-                        raw = await asyncio.wait_for(ws.recv(), timeout=MESSAGE_TIMEOUT_SECONDS)
-                        message = json.loads(raw)
-                        if message.get("messageType") == "A":
-                            event = parse_event(message["data"])
-                            if event:
-                                rows.append(event)
-                        elif message.get("messageType") == "I":
-                            logger.info("%s", message["response"]["message"])
-                        elif message.get("messageType") == "E":
-                            logger.warning("%s", message)
+                while True:
+                    raw = await asyncio.wait_for(ws.recv(), timeout=MESSAGE_TIMEOUT_SECONDS)
+                    message = json.loads(raw)
+                    if message.get("messageType") == "A":
+                        event = parse_event(message["data"])
+                        if event:
+                            rows.append(event)
+                    elif message.get("messageType") == "I":
+                        logger.info("%s", message["response"]["message"])
+                    elif message.get("messageType") == "E":
+                        logger.warning("%s", message)
 
-                        now = time.monotonic()
-                        if rows and now - last_flush >= FLUSH_INTERVAL_SECONDS:
-                            try:
-                                ingest_rows(config, rows)
-                            except RuntimeError as exc:
-                                logger.warning("%s", exc)
-                                rows.clear()
-                            last_flush = time.monotonic()
-                except asyncio.TimeoutError:
-                    logger.warning("message timeout, reconnecting")
-                    raise
-        except asyncio.CancelledError:
-            raise
-        except asyncio.TimeoutError:
-            await asyncio.sleep(RECONNECT_DELAY_SECONDS)
-        except (OSError, WebSocketException) as exc:
-            logger.warning("reconnecting after error: %s", exc)
+                    now = time.monotonic()
+                    if rows and now - last_flush >= FLUSH_INTERVAL_SECONDS:
+                        try:
+                            ingest_rows(config, rows)
+                        except RuntimeError as exc:
+                            logger.warning("%s", exc)
+                        rows.clear()
+                        last_flush = time.monotonic()
+        except (OSError, asyncio.TimeoutError, WebSocketException) as exc:
+            logger.warning("reconnecting after error: %s: %s", type(exc).__name__, exc)
             await asyncio.sleep(RECONNECT_DELAY_SECONDS)
 
 

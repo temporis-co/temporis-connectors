@@ -4,7 +4,7 @@
     "data_stream": "tiingo"
   },
   "tiingo": {
-    "token": "$TIINGO_TOKEN",
+    "api_token": "$TIINGO_TOKEN",
     "tickers": [
       "AMZN", "GOOG"
     ]

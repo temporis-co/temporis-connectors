@@ -34,7 +34,7 @@ def load_config():
     with open("config.json") as f:
         config = json.load(f)
     config["temporis"]["access_token"] = os.environ["TS_TOKEN"]
-    config["tiingo"]["token"] = os.environ["TIINGO_TOKEN"]
+    config["tiingo"]["api_token"] = os.environ["TIINGO_TOKEN"]
     return config
 
 
@@ -99,7 +99,7 @@ async def run():
             ) as ws:
                 await ws.send(json.dumps({
                     "eventName": "subscribe",
-                    "authorization": config["tiingo"]["token"],
+                    "authorization": config["tiingo"]["api_token"],
                     "eventData": {"tickers": tickers, "thresholdLevel": THRESHOLD_LEVEL},
                 }))
                 logger.info("subscribed to %s tickers", len(tickers))

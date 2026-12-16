@@ -1,0 +1,56 @@
+# Publishing a GitHub Release copies this repo onto the prod server over SSH and runs the Tiingo connector there.
+# Only Tiingo is installed and run for now; the other connectors are copied but not started.
+# One-time setup: connectors/tiingo/.env (TS_TOKEN and TIINGO_TOKEN) in /home/ubuntu/temporis-connectors/ on the server,
+# and GitHub repo secrets PROD_HOST and PROD_KEY (private key of EC2 key pair `prod`).
+# View logs on the server with:
+#   sudo journalctl -u temporis-connectors-tiingo -f
+name: Deploy
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+concurrency: deploy
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Deploy to prod
+        run: |
+          install -m 600 -D /dev/stdin ~/.ssh/prod.pem <<< "${{ secrets.PROD_KEY }}"
+          ssh-keyscan -H ${{ secrets.PROD_HOST }} >> ~/.ssh/known_hosts
+          rsync -az --delete --exclude .git --exclude .env --exclude venv -e 'ssh -i ~/.ssh/prod.pem' ./ ubuntu@${{ secrets.PROD_HOST }}:temporis-connectors/
+          ssh -i ~/.ssh/prod.pem ubuntu@${{ secrets.PROD_HOST }} bash -s <<'REMOTE'
+          set -e
+
+          cd /home/ubuntu/temporis-connectors/connectors/tiingo
+          [ -d venv ] || python3 -m venv venv
+          venv/bin/pip install -q --upgrade pip
+          venv/bin/pip install -q -r requirements.txt
+
+          sudo tee /etc/systemd/system/temporis-connectors-tiingo.service >/dev/null <<'UNIT'
+          [Unit]
+          Description=Temporis Connectors Tiingo
+          After=network-online.target
+          Wants=network-online.target
+
+          [Service]
+          User=ubuntu
+          WorkingDirectory=/home/ubuntu/temporis-connectors/connectors/tiingo
+          ExecStart=/home/ubuntu/temporis-connectors/connectors/tiingo/venv/bin/python tiingo.py
+          Restart=always
+          RestartSec=5
+
+          [Install]
+          WantedBy=multi-user.target
+          UNIT
+
+          sudo systemctl daemon-reload
+          sudo systemctl enable --quiet temporis-connectors-tiingo
+          sudo systemctl restart temporis-connectors-tiingo
+          started=$(systemctl show -p InvocationID --value temporis-connectors-tiingo)
+          sleep 15
+          systemctl is-active --quiet temporis-connectors-tiingo
+          [ "$(systemctl show -p InvocationID --value temporis-connectors-tiingo)" = "$started" ]
+          REMOTE

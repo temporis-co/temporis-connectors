@@ -1,7 +1,7 @@
 # Publishing a GitHub Release copies this repo onto the prod server over SSH and runs the Tiingo connector there.
 # Only Tiingo is installed and run for now; the other connectors are copied but not started.
 # One-time setup: connectors/tiingo/.env (TS_TOKEN and TIINGO_TOKEN) in /home/ubuntu/temporis-connectors/ on the server,
-# and GitHub repo secrets PROD_HOST and PROD_KEY (private key of EC2 key pair `prod`).
+# and secrets PROD_HOST and PROD_KEY (private key of EC2 key pair `prod`) in the GitHub environment `production`, which requires approval for each deploy.
 # View logs on the server with:
 #   sudo journalctl -u temporis-connectors-tiingo -f
 name: Deploy
@@ -14,6 +14,7 @@ concurrency: deploy
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    environment: production
     steps:
       - uses: actions/checkout@v5
       - name: Deploy to prod

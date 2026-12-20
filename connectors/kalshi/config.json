@@ -1,0 +1,11 @@
+{
+  "temporis": {
+    "access_token": "$TS_TOKEN",
+    "data_stream": "kalshi"
+  },
+  "kalshi": {
+    "tickers": [
+      "KXPRESPERSON-28-JVAN", "KXPRESPERSON-28-JOSS"
+    ]
+  }
+}

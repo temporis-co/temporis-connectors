@@ -109,7 +109,7 @@ def ingest_rows(config, rows):
         raise RuntimeError(f"ingest request failed: {exc}") from exc
 
 
-async def poll_ticker(config, ticker):
+async def poll_ticker(config, ticker, name=None):
     start = int(time.time())
     sent = {}
     while True:
@@ -123,7 +123,8 @@ async def poll_ticker(config, ticker):
             pending.sort(key=lambda item: item[1][0])
             for i in range(0, len(pending), MAX_INGEST_RECORDS):
                 batch = pending[i:i + MAX_INGEST_RECORDS]
-                await asyncio.to_thread(ingest_rows, config, [row for _, row in batch])
+                rows = [(ts, name or symbol, price) for _, (ts, symbol, price) in batch]
+                await asyncio.to_thread(ingest_rows, config, rows)
                 sent.update((key, row[0]) for key, row in batch)
                 logger.info(
                     "ingest accepted (HTTP 204) stream=%s ticker=%s records=%s",
@@ -140,13 +141,21 @@ async def poll_ticker(config, ticker):
 
 async def run():
     config = load_config()
-    tickers = list(dict.fromkeys(
-        ticker.strip().upper() for ticker in config["kalshi"]["tickers"] if ticker.strip()
-    ))
-    if not tickers:
-        raise ValueError("Set kalshi.tickers in config.json to at least one market ticker")
-    logger.info("polling Kalshi trades for %s", ", ".join(tickers))
-    await asyncio.gather(*(poll_ticker(config, ticker) for ticker in tickers))
+    settings = config["kalshi"]
+    if "markets" in settings:
+        names = {}
+        for name, ticker in settings["markets"].items():
+            name, ticker = name.strip(), ticker.strip().upper()
+            if not name or not ticker or ticker in names or name in names.values():
+                raise ValueError("Provide a unique name and Kalshi ticker for each market")
+            names[ticker] = name
+    else:
+        # Existing ticker lists keep their original Temporis names.
+        names = {t.strip().upper(): t.strip().upper() for t in settings["tickers"] if t.strip()}
+    if not names:
+        raise ValueError("Set kalshi.markets in config.json to at least one market ticker")
+    logger.info("polling Kalshi trades for %s", ", ".join(names.values()))
+    await asyncio.gather(*(poll_ticker(config, ticker, name) for ticker, name in names.items()))
 
 
 async def main():

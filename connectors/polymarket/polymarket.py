@@ -5,7 +5,7 @@ import os
 import signal
 import ssl
 import time
-from urllib import error, request
+from urllib import error, parse, request
 
 import certifi
 from dotenv import load_dotenv
@@ -13,7 +13,9 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import WebSocketException
 
 POLYMARKET_WS_URL = "wss://ws-subscriptions-clob.polymarket.com/ws/market"
+MARKET_URL = "https://gamma-api.polymarket.com/markets/slug/"
 TEMPORIS_INGEST_URL = "https://api.temporis.co/v1/data_streams/ingest"
+MARKET_TIMEOUT_SECONDS = 10
 HEARTBEAT_INTERVAL_SECONDS = 10
 MESSAGE_TIMEOUT_SECONDS = 300
 RECONNECT_DELAY_SECONDS = 5
@@ -34,6 +36,54 @@ def load_config():
         config = json.load(f)
     config["temporis"]["access_token"] = os.environ["TS_TOKEN"]
     return config
+
+
+def yes_asset_id(slug):
+    url = MARKET_URL + parse.quote(slug, safe="")
+    try:
+        with request.urlopen(url, timeout=MARKET_TIMEOUT_SECONDS, context=SSL_CONTEXT) as response:
+            market = json.load(response)
+    except error.HTTPError as exc:
+        if exc.code == 404:
+            raise ValueError(f"Unknown Polymarket market slug: {slug}") from exc
+        raise
+    if market.get("closed") or not market.get("acceptingOrders"):
+        raise ValueError(f"Polymarket market is not open: {slug}")
+
+    # Gamma returns some arrays as JSON strings. Match the outcome label by index.
+    outcomes = market.get("outcomes")
+    ids = market.get("positionIds") if market.get("version") == "v2" else market.get("clobTokenIds")
+    if isinstance(outcomes, str):
+        outcomes = json.loads(outcomes)
+    if isinstance(ids, str):
+        ids = json.loads(ids)
+    if not isinstance(outcomes, list) or "Yes" not in outcomes:
+        raise ValueError(f"Missing Polymarket Yes outcome for {slug}")
+    if not isinstance(ids, list) or len(ids) != len(outcomes):
+        raise ValueError(f"Missing Polymarket outcome IDs for {slug}")
+    asset_id = ids[outcomes.index("Yes")]
+    if not isinstance(asset_id, str) or not asset_id.isdecimal():
+        raise ValueError(f"Invalid Polymarket Yes outcome ID for {slug}")
+    return asset_id
+
+
+def asset_names(settings):
+    if "markets" in settings:
+        names = {}
+        for name, slug in settings["markets"].items():
+            name, slug = name.strip(), slug.strip()
+            if not name or not slug or name in names.values():
+                raise ValueError("Provide a unique name and Polymarket slug for each market")
+            asset_id = yes_asset_id(slug)
+            if asset_id in names:
+                raise ValueError(f"Duplicate Polymarket outcome for {slug}")
+            names[asset_id] = name
+    else:
+        # Existing ID lists can still subscribe to any outcome, including No.
+        names = {asset.strip(): asset.strip() for asset in settings["asset_ids"] if asset.strip()}
+    if not names:
+        raise ValueError("Set polymarket.markets in config.json to at least one market")
+    return names
 
 
 def parse_event(data):
@@ -89,15 +139,14 @@ async def send_heartbeat(ws):
 
 async def run():
     config = load_config()
-    asset_ids = [asset_id.strip() for asset_id in config["polymarket"]["asset_ids"] if asset_id.strip()]
-    if not asset_ids:
-        raise ValueError("Set polymarket.asset_ids in config.json to at least one outcome asset ID")
-    subscribed_ids = set(asset_ids)
+    names = None
 
     rows = []
     last_flush = time.monotonic()
     while True:
         try:
+            if names is None:
+                names = await asyncio.to_thread(asset_names, config["polymarket"])
             async with connect(
                 POLYMARKET_WS_URL,
                 ssl=SSL_CONTEXT,
@@ -107,9 +156,9 @@ async def run():
             ) as ws:
                 await ws.send(json.dumps({
                     "type": "market",
-                    "assets_ids": asset_ids,
+                    "assets_ids": list(names),
                 }))
-                logger.info("subscribed to %s assets", len(asset_ids))
+                logger.info("subscribed to %s", ", ".join(names.values()))
                 heartbeat = asyncio.create_task(send_heartbeat(ws))
                 try:
                     while True:
@@ -123,8 +172,9 @@ async def run():
                             events = message if isinstance(message, list) else [message]
                             for data in events:
                                 event = parse_event(data)
-                                if event and event[1] in subscribed_ids:
-                                    rows.append(event)
+                                if event and event[1] in names:
+                                    event_time, asset_id, price = event
+                                    rows.append((event_time, names[asset_id], price))
 
                         now = time.monotonic()
                         if rows and now - last_flush >= FLUSH_INTERVAL_SECONDS:

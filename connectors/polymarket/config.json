@@ -4,9 +4,9 @@
     "data_stream": "polymarket"
   },
   "polymarket": {
-    "asset_ids": [
-      "16040015440196279900485035793550429453516625694844857319147506590755961451627",
-      "94476829201604408463453426454480212459887267917122244941405244686637914508323"
-    ]
+    "markets": {
+      "Amazon 2027 capital spending forecast above $325B": "amazon-2027-capex-guidance-above-325b",
+      "Alphabet (Google) 2027 capital spending forecast above $300B": "alphabet-2027-capex-guidance-above-300b"
+    }
   }
 }
